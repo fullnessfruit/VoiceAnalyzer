@@ -1,9 +1,16 @@
-# VoiceAnalyzer 수동 테스트 자료
+# Manual voice test samples
 
-`data/<인물 이름>/`은 워커가 사용하는 등록 참조 음성입니다. `sample/<인물 이름>/`은 해당 인물이 있다고 지정한 수동 테스트 입력, `sample/<인물 이름> 아님/`은 그 인물이 없다고 지정한 대조 입력입니다. 워커는 `sample/`을 자동 등록하거나 분석하지 않습니다. 실제 화자가 누구인지 확정되지 않은 대조 입력에 다른 사람의 이름을 붙이지 않습니다.
+The worker uses recordings in `data/<speaker_id>/` as enrollment references. The `sample/` tree holds manual test inputs. A folder named for the target contains recordings labeled as including that speaker. Negative-control folders add a space and the literal suffix `아님` (“absent”) to the target's name. The worker never enrolls or analyzes these test files automatically. The folder identifies the speaker under test, even when the actual speaker in a negative control is unknown.
 
-`manifest.csv`와 각 샘플 폴더의 `URL_목록.csv`에는 원본 URL, 정답 상태, 파일 경로, SHA-256, 평가 길이가 있습니다. CSV는 UTF-8 BOM입니다. `expected=absent`는 그 인물이 **없는지 시험하는 입력**이라는 뜻입니다. `unverified_speaker_mix`는 여러 화자가 있어 대상의 정확한 발화 구간을 독립 확인하지 못했다는 뜻입니다. 라벨이 없는 화자를 모델 결과만으로 확정하지 않습니다.
+`manifest.csv` and each sample folder's `URL_목록.csv` record the source URL, expected label, file path, SHA-256 and evaluated duration. Both use UTF-8 with a byte-order mark. The label `expected=absent` marks a test of whether the target is absent. A recording labeled `unverified_speaker_mix` has multiple speakers whose exact segments have not been independently verified. A model prediction alone does not establish a speaker's identity.
 
-원본 영상 또는 재인코딩 없이 복사한 음성 트랙만 보관하며 16 kHz PCM이나 모델 입력용 잘라내기 파일은 넣지 않았습니다. 기존 大西亜玖璃 부재 대조군 중 seigura와 CUTIE_STREET_는 발화가 있는 M4A이며, CUTIE_STREET_는 이전 Anime VA 임계값 0.38에서 309~312초의 오검출을 재현한 자료입니다. sagarafff는 오디오 트랙은 있지만 VAD 발화가 없는 M4A입니다. mygirl_official과 cocona_nonaka는 음성 트랙이 없는 원본 MP4라 화자 판별의 성공 음성 표본으로 세지 않습니다. 2026-11-06에 추가한 부재 게시물 8개의 AAC 트랙은 Chrome이 확인한 최고 128 kbps HLS 오디오를 복사했습니다. ariablue_와 crocodile_staff는 같은 미디어 ID를 가리키므로 두 파일 이름은 하드 링크이며 공간은 한 번만 사용합니다. 운영 브로커가 선택한 MP4의 오디오와 HLS 오디오의 판정 점수가 다를 수 있어, 원본 출처는 CSV와 실험 결과에 구분해 기록합니다. Nijigaku_movie 영상은 원본 MP4와 재인코딩하지 않은 HLS 오디오 M4A를 함께 보관합니다. 두 파일은 같은 게시물의 서로 다른 미디어 표현입니다. 결과 JSON과 재현 스크립트는 `work/experiments/`에 따로 있습니다.
+## Media provenance
 
-2026-11-25에는 부재를 확인한 Discord 게시물 16건(서로 다른 음원 13개)을 추가했습니다. 운영 로그에서 해당 포스트를 감지할 때 사용한 공개 동영상과 대조해 AAC 트랙을 재인코딩 없이 복사했습니다. 두 CSV에 포스트와 영상 출처, 음원·원본 해시, 길이와 부재 확인 근거를 기록했습니다. 여기에는 사용자가 부재를 확인한 GiGO의 NIKKE 광고, animelo_staff, Animovie_ofc가 포함됩니다.
+Samples are original videos or audio tracks copied without re-encoding. Converted 16 kHz PCM and cropped model inputs are kept outside this collection.
+
+- Two earlier M4A controls, from seigura and CUTIE_STREET_, contain speech. The latter reproduced a false positive at 309–312 seconds with the former Anime VA threshold of 0.38.
+- A third M4A has an audio track but no speech detected by VAD. Two original MP4 controls have no audio track. Neither condition counts as a successful rejection of another speaker's voice.
+- The eight negative posts added on November 6, 2026 use the highest-bitrate HLS audio verified in Chrome, 128 kbps AAC. Two posts refer to the same media ID. Their files are hard links and occupy disk space once. The CSV and experiment results distinguish HLS sources from the MP4 selected by the production broker because their scores can differ.
+- The Nijigaku_movie sample retains both its original MP4 and its HLS audio copied to M4A. These are two representations of the same post. Result JSON and reproduction scripts are stored under `work/experiments/`.
+
+On November 25, 2026, 16 Discord posts confirmed to exclude the target were added, representing 13 distinct audio sources. Each AAC track was checked against the public video recorded in the production logs and copied without re-encoding. Both CSVs record the post and video sources, audio and original hashes, duration, and evidence for the absence label. Examples include a GiGO NIKKE advertisement and posts from animelo_staff and Animovie_ofc whose labels the user confirmed.
