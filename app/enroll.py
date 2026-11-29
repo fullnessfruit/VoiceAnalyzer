@@ -84,6 +84,17 @@ def _reference_wavs(config: Config, speaker_id: str | None = None) -> dict[str, 
     return found
 
 
+def reference_revision(config: Config, names: list[str]) -> tuple:
+    """A changed local reference must invalidate per-media results before inference."""
+    revisions = []
+    for name in sorted(names):
+        files = _reference_wavs(config, name).get(name, [])
+        for path in files:
+            stat = path.stat()
+            revisions.append((name, path.name, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+    return tuple(revisions)
+
+
 def _fingerprint(wavs: list[Path], model_hash: str = WESPEAKER_SHA256) -> str:
     digest = hashlib.sha256((_CACHE_VERSION + model_hash).encode())
     for path in wavs:

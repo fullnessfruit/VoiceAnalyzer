@@ -13,6 +13,8 @@ from app.broker import Broker, BrokerError
 from app.config import load_config
 from app.diagnostics import error_details, error_summary
 from app.match_log import MatchAuditLog
+from app.enroll import reference_revision
+from app.media_result_cache import MediaResultCache
 from app.named_match import match_requested, requested_speakers
 from app.shared_secret import require_secret
 
@@ -28,7 +30,7 @@ def _record_event(audit, event: str, **fields) -> None:
         logger.error("voice error audit failed - jobId=%s error=%s", fields.get("jobId"), error_summary(exc))
 
 
-def run_job(config, job: dict, audit: MatchAuditLog) -> dict:
+def run_job(config, job: dict, audit: MatchAuditLog, cache: MediaResultCache | None = None) -> dict:
     if job.get("kind") != "voice":
         raise ValueError("voice worker received a non-voice job")
     names = job.get("names", [])
@@ -38,13 +40,24 @@ def run_job(config, job: dict, audit: MatchAuditLog) -> dict:
     matches = []
     errors = []
     media_failures = []
-    for url in dict.fromkeys(job.get("mediaUrls", [])):
+    if job.get("analysisOnly"):
+        cache = None
+    signature = (config, tuple(sorted(selected)), reference_revision(config, selected)) if cache is not None else None
+    urls = job.get("mediaUrls", [])
+    broker_keys = dict(zip(urls, job.get("mediaCacheKeys", [])))
+    for url in dict.fromkeys(urls):
         media_matches = []
         details = None
         error = None
+        cached = cache.get((url, signature)) if cache is not None and not job.get("forceAnalysis") else None
         try:
-            result = match_requested(config, selected, url)
-            media_matches = [{**item, "mediaUrl": url} for item in result["matches"]]
+            if cached is None:
+                result = match_requested(config, selected, url)
+                media_matches = [{**item, "mediaUrl": url} for item in result["matches"]]
+                if cache is not None and not result.get("skippedNames"):
+                    cache.put((url, signature), media_matches, broker_keys.get(url), job.get("cacheWindows", {}))
+            else:
+                media_matches = cached
             matches.extend(media_matches)
         except Exception as exc:
             details = error_details(exc)
@@ -52,7 +65,7 @@ def run_job(config, job: dict, audit: MatchAuditLog) -> dict:
             errors.append(f"{url}: {error}")
             media_failures.append({"mediaUrl": url, "causes": details})
         audit.record("voice_media_result", jobId=job["jobId"], postUrl=job.get("postUrl"),
-                     mediaUrl=url, matches=media_matches, errors=[error] if error else [],
+                     mediaUrl=url, cached=cached is not None, matches=media_matches, errors=[error] if error else [],
                      **({"errorDetail": details} if details is not None else {}))
     if errors and not matches:
         failure = RuntimeError(f"all {len(errors)} media inputs failed")
@@ -71,6 +84,7 @@ def main():
     interval = max(1, int(os.environ.get("VOICE_WORKER_INTERVAL_MS", "60000")) / 1000)
     audit = MatchAuditLog(config.log_dir)
     battery = BatteryShutdown.from_env()
+    cache = MediaResultCache()
     verified = False
     claim_error_pending = False
     last_idle_log_at = None
@@ -87,7 +101,9 @@ def main():
                     if "voice" not in status.get("kinds", []):
                         raise RuntimeError("update the common broker: voice jobs are not supported")
                     verified = True
-                result = broker.request("POST", "/claim", {"workerId": worker_id, "max": 1, "kinds": ["voice"]})
+                result = broker.request("POST", "/claim", {"workerId": worker_id, "max": 1, "kinds": ["voice"], "cacheKeys": cache.probe_keys()})
+                windows = result.get("cacheWindows", {})
+                cache.sync(windows)
                 if claim_error_pending:
                     _record_event(audit, "voice_broker_recovered", workerId=worker_id)
                     logger.info("voice broker recovered - workerId=%s", worker_id)
@@ -99,7 +115,8 @@ def main():
                     audit.record("voice_job_started", jobId=job["jobId"], postUrl=job.get("postUrl"), names=job.get("names"))
                     logger.info("voice worker job started - jobId=%s", job["jobId"])
                     stage = "analysis"
-                    payload = run_job(config, job, audit)
+                    job["cacheWindows"] = windows
+                    payload = run_job(config, job, audit, cache)
                     payload["elapsedMs"] = round((time.monotonic() - started) * 1000)
                     stage = "result_upload"
                     broker.request("POST", f"/jobs/{quote(job['jobId'], safe='')}/result", payload)
