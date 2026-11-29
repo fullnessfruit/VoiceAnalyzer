@@ -49,8 +49,7 @@ targets. Added or replaced samples are picked up on the next job without restart
 
 ## Local test media
 
-Keep positive manual test inputs under `sample/<target_actor>/` and negative controls under
-`sample/<target_actor> 아님/`. Unlike registration files in `data/`,
+Keep positive manual test inputs under `sample/<speaker_id>/`. Negative-control folders use the same speaker ID followed by a space and the literal suffix `아님` (“absent”). Unlike registration files in `data/`,
 these recordings are never scanned as reference voices or processed automatically. The actor
 folder names who the test is **about**; a recording marked `expected=absent` contains a voice
 to reject, not necessarily that actor's voice. `sample/manifest.csv` and each actor's
@@ -78,8 +77,8 @@ Starting at the beginning of the file, it takes nonoverlapping three-second wind
 incomplete tail, and evaluates windows at least 50% covered by VAD speech. There is no speaker
 diarization. Failure to separate vocals or load WeSpeaker is a job error, not an absent verdict.
 
-The enrolled `大西亜玖璃` voice uses a WeSpeaker threshold of at least 0.505. On a primary
-match, Anime VA compares each of the same candidate windows in the original audio against
+For the speaker listed in `SPEAKER_POLICIES`, the WeSpeaker threshold is at least 0.505. On a primary
+match for that speaker, Anime VA compares each of the same candidate windows in the original audio against
 the registered recordings. One window must score at least 0.28 against its closest recording
 and average at least 0.25 across its four closest recordings (all recordings if fewer).
 The result reports both scores and thresholds, the selected window and its reference scores. Install the updated Python requirements on the worker before starting it. On first
