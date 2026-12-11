@@ -1,5 +1,7 @@
 # VoiceAnalyzer 프로젝트 코드 문서
 
+The Windows and POSIX voice worker launchers wait 600 seconds after each worker exit before launching the same mode again. Local broker and timed shutdown wrappers use the same supervisor. Close the Windows launcher or signal the POSIX launcher to stop retries.
+
 ## Document Editing Principles
 이 문서는 AI가 코드베이스를 이해하고 올바른 코드를 생성하도록 돕기 위한 문서다
 - 코드를 보면 바로 알 수 있는 자명한 내용은 생략
