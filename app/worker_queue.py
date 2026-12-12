@@ -15,6 +15,10 @@ class WorkerQueue:
         return {"workerId": self.worker_id, "max": 1, "kinds": ["voice"],
                 "watchCancellation": True, "queueCursor": self.cursor}
 
+    def claim_request(self, cache):
+        # Only claims return cache windows. The cancellation thread never reads the cache.
+        return {**self.request(), "cacheKeys": cache.probe_keys()}
+
     def receive(self, data, stopped=None):
         grants = []
         while stopped is None or not stopped.is_set():
