@@ -12,11 +12,13 @@ from app.battery import BatteryShutdown
 from app.broker import Broker, BrokerError
 from app.config import load_config
 from app.diagnostics import error_details, error_summary
-from app.match_log import MatchAuditLog
 from app.enroll import reference_revision
+from app.job_cancellation import JobCancelled, check_cancellation, watch_job
+from app.match_log import MatchAuditLog
 from app.media_result_cache import MediaResultCache
 from app.named_match import match_requested, requested_speakers
 from app.shared_secret import require_secret
+from app.worker_queue import WorkerQueue
 
 logger = logging.getLogger("voiceanalyzer")
 _IDLE_LOG_INTERVAL_SEC = 10 * 60
@@ -46,6 +48,7 @@ def run_job(config, job: dict, audit: MatchAuditLog, cache: MediaResultCache | N
     urls = job.get("mediaUrls", [])
     broker_keys = dict(zip(urls, job.get("mediaCacheKeys", [])))
     for url in dict.fromkeys(urls):
+        check_cancellation()
         media_matches = []
         details = None
         error = None
@@ -53,13 +56,17 @@ def run_job(config, job: dict, audit: MatchAuditLog, cache: MediaResultCache | N
         try:
             if cached is None:
                 result = match_requested(config, selected, url)
+                check_cancellation()
                 media_matches = [{**item, "mediaUrl": url} for item in result["matches"]]
                 if cache is not None and not result.get("skippedNames"):
                     cache.put((url, signature), media_matches, broker_keys.get(url), job.get("cacheWindows", {}))
             else:
                 media_matches = cached
             matches.extend(media_matches)
+        except JobCancelled:
+            raise
         except Exception as exc:
+            check_cancellation()
             details = error_details(exc)
             error = error_summary(exc)
             errors.append(f"{url}: {error}")
@@ -86,6 +93,8 @@ def main():
     battery = BatteryShutdown.from_env()
     cache = MediaResultCache()
     verified = False
+    queue = WorkerQueue(broker, worker_id)
+    next_reply = None
     claim_error_pending = False
     last_idle_log_at = None
     try:
@@ -101,14 +110,16 @@ def main():
                     if "voice" not in status.get("kinds", []):
                         raise RuntimeError("update the common broker: voice jobs are not supported")
                     verified = True
-                result = broker.request("POST", "/claim", {"workerId": worker_id, "max": 1, "kinds": ["voice"], "cacheKeys": cache.probe_keys()})
+                result, next_reply = next_reply, None
+                if result is None:
+                    result = broker.request("POST", "/claim", queue.claim_request(cache))
                 windows = result.get("cacheWindows", {})
                 cache.sync(windows)
                 if claim_error_pending:
                     _record_event(audit, "voice_broker_recovered", workerId=worker_id)
                     logger.info("voice broker recovered - workerId=%s", worker_id)
                     claim_error_pending = False
-                jobs = result.get("jobs", [])
+                jobs = queue.receive(result)
                 if jobs:
                     job = jobs[0]
                     started = time.monotonic()
@@ -116,10 +127,19 @@ def main():
                     logger.info("voice worker job started - jobId=%s", job["jobId"])
                     stage = "analysis"
                     job["cacheWindows"] = windows
-                    payload = run_job(config, job, audit, cache)
+                    with watch_job(queue, job):
+                        payload = run_job(config, job, audit, cache)
                     payload["elapsedMs"] = round((time.monotonic() - started) * 1000)
                     stage = "result_upload"
-                    broker.request("POST", f"/jobs/{quote(job['jobId'], safe='')}/result", payload)
+                    report_at = time.monotonic()
+                    report = dict(payload)
+                    if job.get("cancelToken"):
+                        report["cancelToken"] = job["cancelToken"]
+                    if queue.cursor:
+                        report["nextClaim"] = queue.claim_request(cache)
+                    reply = broker.request("POST", f"/jobs/{quote(job['jobId'], safe='')}/result", report)
+                    queue.last_report = report_at
+                    next_reply = reply.get("next")
                     audit.record("voice_job_finished", jobId=job["jobId"], **payload)
                     logger.info("voice worker job finished - jobId=%s elapsedMs=%s foundCount=%s",
                                 job["jobId"], payload["elapsedMs"], len(payload.get("found", [])))
@@ -128,7 +148,13 @@ def main():
                 if last_idle_log_at is None or now - last_idle_log_at >= _IDLE_LOG_INTERVAL_SEC:
                     logger.info("voice worker idle - workerId=%s brokerClaim=empty", worker_id)
                     last_idle_log_at = now
+            except JobCancelled:
+                logger.info("voice job cancelled - jobId=%s", job["jobId"])
+                continue
             except Exception as exc:
+                if job and isinstance(exc, BrokerError) and exc.status == 409:
+                    logger.info("voice job already retired - jobId=%s", job["jobId"])
+                    continue
                 if job is None and stage == "claim":
                     claim_error_pending = True
                 error = error_summary(exc)
@@ -136,10 +162,11 @@ def main():
                              workerId=worker_id, stage=stage, error=error, errorDetail=error_details(exc))
                 logger.error("voice worker failed - jobId=%s stage=%s error=%s", job.get("jobId") if job else "-", stage, error)
                 if job:
-                    if isinstance(exc, BrokerError) and exc.status == 409:
-                        continue
                     try:
-                        broker.request("POST", f"/jobs/{quote(job['jobId'], safe='')}/release", {"error": f"{stage}: {error}"})
+                        failure = {"error": f"{stage}: {error}"}
+                        if job.get("cancelToken"):
+                            failure["cancelToken"] = job["cancelToken"]
+                        broker.request("POST", f"/jobs/{quote(job['jobId'], safe='')}/release", failure)
                         _record_event(audit, "voice_job_released", jobId=job["jobId"], workerId=worker_id, error=error)
                     except Exception as release_error:
                         _record_event(audit, "voice_release_error", jobId=job["jobId"], workerId=worker_id,

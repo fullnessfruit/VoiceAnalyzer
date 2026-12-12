@@ -12,6 +12,7 @@ import numpy as np
 from app.audio import AudioReadError, FFmpegMissing, NoAudioStream, extract_mono, read_mono_pcm16
 from app.config import SPEAKER_POLICIES, Config, SpeakerPolicy
 from app.enroll import load_enrollment
+from app.job_cancellation import check_cancellation
 from app.models import get_hub
 from app.paths import PathRejected
 from app.scoring import Enrollment, WindowEmbedding, cosine, decide
@@ -28,6 +29,7 @@ def match_files_for_names(config: Config, media: Path, names: list[str]) -> list
     try:
         extracted = work / "audio.wav"
         try:
+            check_cancellation()
             extract_mono(media, extracted, config.sample_rate)
         except NoAudioStream:
             return [_payload(config, name, 0, False, None, [], "no_audio") for name in names]
@@ -45,10 +47,12 @@ def match_files_for_names(config: Config, media: Path, names: list[str]) -> list
                 raise PathRejected("unexpected sample rate")
 
             try:
+                check_cancellation()
                 samples = hub.separate_vocals(samples, rate, work)
             except AudioReadError as exc:
                 raise PathRejected("cannot read separated vocals") from exc
 
+            check_cancellation()
             regions = speech_regions(samples, hub.vad(), config)
             if not regions:
                 return [_payload(config, name, 0, False, None, [],
@@ -59,11 +63,13 @@ def match_files_for_names(config: Config, media: Path, names: list[str]) -> list
                                  "insufficient_speech") for name in names]
 
             pieces = [np.ascontiguousarray(samples[first:last]) for first, last, _ in windows]
+            check_cancellation()
             vectors = hub.embed_many(pieces)
             embedded = [WindowEmbedding(first / rate, last / rate, vector)
                         for (first, last, _), vector in zip(windows, vectors)]
             results = []
             for name in names:
+                check_cancellation()
                 enrollment = load_enrollment(config, hub, name, work / "refs" / name)
                 decision = decide(embedded, enrollment, config.primary_threshold(name))
                 reason = None if decision.present else "below_threshold"
@@ -90,6 +96,7 @@ def _confirm_segments(raw_audio: Path, rate: int, segments: list[dict], referenc
         if source.getframerate() != rate or source.getsampwidth() != 2 or source.getnchannels() != 1:
             raise ValueError("unexpected confirmation PCM format")
         for segment in segments:
+            check_cancellation()
             start, end = round(segment["start"] * rate), round(segment["end"] * rate)
             source.setpos(start)
             raw = source.readframes(end - start)

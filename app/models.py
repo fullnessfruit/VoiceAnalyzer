@@ -12,6 +12,7 @@ import numpy as np
 
 from app.audio import extract_mono, read_mono_pcm16
 from app.config import ANIME_VA_REVISION, ANIME_VA_SHA256, Config, DEMUCS_MODEL, DEMUCS_SHA256
+from app.job_cancellation import check_cancellation
 from app.scoring import l2_normalize
 
 logger = logging.getLogger("voiceanalyzer")
@@ -146,6 +147,7 @@ class ModelHub:
             model = self.speaker()
             with torch.inference_mode():
                 for piece in pieces:
+                    check_cancellation()
                     pcm16 = (np.clip(np.asarray(piece, dtype=np.float32), -1.0, 1.0) * 32767.0).astype(np.int16)
                     pcm = torch.from_numpy(pcm16.astype(np.float32)).unsqueeze(0)
                     output = model.extract_embedding_from_pcm(pcm, 16000)

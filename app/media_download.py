@@ -13,6 +13,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
 
 from app.config import Config
+from app.job_cancellation import check_cancellation
 from app.paths import PathRejected, resolve_media_path
 
 
@@ -140,7 +141,9 @@ def downloaded_media(config: Config, url: str):
         urls = (_hls_segments(download, url) if urlsplit(url).path.endswith(".m3u8") else [url])
         with dest.open("wb") as output:
             for segment in urls:
+                check_cancellation()
                 for block in download.chunks(segment):
+                    check_cancellation()
                     output.write(block)
         stage = "input_validation"
         media = resolve_media_path(str(dest), config)
