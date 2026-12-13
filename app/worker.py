@@ -88,7 +88,7 @@ def main():
     config = load_config()
     broker = Broker(os.environ.get("OCR_BROKER_URL", "http://localhost:3100"), require_secret())
     worker_id = os.environ.get("VOICE_WORKER_ID", f"voiceanalyzer-{os.getpid()}")
-    interval = max(1, int(os.environ.get("VOICE_WORKER_INTERVAL_MS", "60000")) / 1000)
+    # All claims share the same authenticated connection with the cancellation monitor.
     audit = MatchAuditLog(config.log_dir)
     battery = BatteryShutdown.from_env()
     cache = MediaResultCache()
@@ -101,6 +101,7 @@ def main():
         battery.start()
         _record_event(audit, "voice_worker_started", workerId=worker_id)
         logger.info("voice worker ready - broker=%s workerId=%s batteryThreshold=%s", broker.url, worker_id, battery.percent)
+        broker.wait()
         while True:
             job = None
             stage = "claim"
@@ -172,9 +173,10 @@ def main():
                         _record_event(audit, "voice_release_error", jobId=job["jobId"], workerId=worker_id,
                                      error=error_summary(release_error))
                         logger.warning("voice release failed - jobId=%s error=%s", job["jobId"], error_summary(release_error))
-            time.sleep(interval)
+            broker.wait()
     finally:
         battery.stopped.set()
+        broker.close()
         uncaught = sys.exc_info()[1]
         reason = type(uncaught).__name__ if uncaught is not None else "normal"
         fields = {"workerId": worker_id, "reason": reason}

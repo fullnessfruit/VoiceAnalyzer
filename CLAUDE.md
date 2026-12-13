@@ -12,7 +12,7 @@ conversion, codecs, vocoders, and LLMs are not part of the decision.
 - Voice activity: Silero VAD selects three-second windows with at least 50% speech.
 - Embedding: the pinned Anime Speaker Embedding `va` checkpoint; raw cosine against the
   equal-weight mean of an actor's sample embeddings. The default threshold is 0.38.
-- Broker: outgoing OCR1-signed HTTP requests using the shared `OCR_BROKER_SECRET`.
+- Broker: one persistent OCR1-authenticated connection using WebTransport over QUIC, with TCP and WebSocket fallbacks. The shared key is `OCR_BROKER_SECRET`.
 
 ## Key Commands
 
