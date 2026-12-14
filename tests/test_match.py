@@ -7,7 +7,6 @@ import json
 import threading
 from types import SimpleNamespace
 import wave
-from urllib.error import URLError
 
 import numpy as np
 import pytest
@@ -162,7 +161,8 @@ def test_separator_failure_is_job_error_and_removes_work(tmp_path, monkeypatch):
 def test_worker_retries_broker_timeout_and_records_recovery(tmp_path, monkeypatch):
     config = _config(tmp_path)
     requests = []
-    sleeps = []
+    waits = []
+    closed = False
 
     class FakeBroker:
         url = "http://broker.test"
@@ -170,10 +170,19 @@ def test_worker_retries_broker_timeout_and_records_recovery(tmp_path, monkeypatc
         def __init__(self, _url, _secret):
             pass
 
+        def wait(self):
+            waits.append(len(requests))
+            if len(waits) == 3:
+                raise KeyboardInterrupt
+
+        def close(self):
+            nonlocal closed
+            closed = True
+
         def request(self, method, target, _payload=None):
             requests.append((method, target))
             if len(requests) == 1:
-                raise URLError("broker timeout")
+                raise TimeoutError("broker timeout")
             if len(requests) == 2:
                 return {"kinds": ["voice"]}
             if len(requests) == 3:
@@ -189,24 +198,19 @@ def test_worker_retries_broker_timeout_and_records_recovery(tmp_path, monkeypatc
 
     battery = FakeBattery()
 
-    def fake_sleep(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 2:
-            raise KeyboardInterrupt
-
     monkeypatch.setattr(worker, "load_config", lambda: config)
     monkeypatch.setattr(worker, "Broker", FakeBroker)
     monkeypatch.setattr(worker, "require_secret", lambda: "test-secret")
     monkeypatch.setattr(worker.BatteryShutdown, "from_env", lambda: battery)
-    monkeypatch.setattr(worker.time, "sleep", fake_sleep)
-    monkeypatch.delenv("VOICE_WORKER_INTERVAL_MS", raising=False)
     monkeypatch.setenv("VOICE_WORKER_ID", "test-worker")
 
     with pytest.raises(KeyboardInterrupt):
         worker.main()
 
     assert requests == [("GET", "/status"), ("GET", "/status"), ("POST", "/claim")]
-    assert sleeps == [60, 60]
+    # Wait before the first request, after the timeout and after the empty claim.
+    assert waits == [0, 1, 3]
+    assert closed
     assert battery.stopped.is_set()
     path, = config.log_dir.glob("match-log_*.log")
     events = [json.loads(line.split("] ", 1)[1]) for line in path.read_text().splitlines()]
