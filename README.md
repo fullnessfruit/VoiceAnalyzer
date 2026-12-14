@@ -52,12 +52,13 @@ targets. Added or replaced samples are picked up on the next job without restart
 Keep positive manual test inputs under `sample/<speaker_id>/`. Negative-control folders use the same speaker ID followed by a space and the literal suffix `아님` (“absent”). Unlike registration files in `data/`,
 these recordings are never scanned as reference voices or processed automatically. The actor
 folder names who the test is **about**; a recording marked `expected=absent` contains a voice
-to reject, not necessarily that actor's voice. `sample/manifest.csv` and each actor's
-`URL_목록.csv` record source URLs, labels, file hashes, and tested duration. They also distinguish
-videos with no audio from videos whose speech was not detected. The files are Git-ignored.
-The Nijigaku_movie test retains both its original MP4 and its separate original HLS audio
-without adding a converted PCM copy. Manual experiment scripts and score JSONs remain under
-`work/experiments/`.
+to reject, not necessarily that actor's voice. Archived official references are under
+`sample/<speaker_id>/references/`; extra original evaluation audio and source variants are under
+`official-eval/` or `mp4-audio/` inside the same actor folders. `sample/manifest.csv` and each
+actor's `URL_목록.csv` record source pages or URLs, labels, and file hashes. Durations are recorded
+when measured. They also distinguish videos with no audio from videos whose speech was not detected.
+The files are Git-ignored. The Nijigaku_movie test retains both its original MP4 and separate
+original HLS audio without a converted PCM copy.
 
 ## Process a broker job
 
@@ -136,8 +137,8 @@ speech fraction, and VAD minimum are fixed in code so the
 deployed path matches the measured configuration.
 
 Run `python -m pytest -q tests/test_match.py` inside `.venv` for scoring, window selection, cache
-invalidation, input validation, and a model-stubbed pipeline check. Real-model manual results and
-commands are saved only in Git-ignored `work/experiments/`; no media or weights are committed.
+invalidation, input validation, and a model-stubbed pipeline check. Manual source audio is Git-ignored
+under `sample/`; no media or weights are committed.
 
 
 ## Multiple names and URLs

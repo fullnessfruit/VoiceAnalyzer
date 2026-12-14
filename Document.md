@@ -45,7 +45,8 @@ LLM은 판정에 호출하지 않는다. AnnouncementAggregator는 공통 브로
 워커는 수신 포트를 열지 않으며, `mediaUrls`는 내려받을 실제 공개 미디어 주소다.
 
 등록 참조 음성은 `data/<speaker_id>/`에 두고, 수동 테스트 입력은 정답에 따라
-`sample/<target_actor>/`과 `sample/<target_actor> 아님/`에 나눈다. 부재 대조군의
+`sample/<target_actor>/`과 `sample/<target_actor> 아님/`에 나눈다. 과거 평가에서만 사용한
+공식 참조 원본은 `sample/<actor>/references/`에 보존하며 자동 등록하지 않는다. 부재 대조군의
 실제 화자를 모르면 다른 사람의 이름으로 분류하지 않는다. `sample/`은 모델 등록·브로커
 자동 분석 대상이 아니다. `data/.incoming/`은 작업 중에만 쓰는 다운로드 장소다.
 
@@ -53,7 +54,7 @@ LLM은 판정에 호출하지 않는다. AnnouncementAggregator는 공통 브로
 
 - ffmpeg가 입력을 16 kHz mono PCM16으로 만든 뒤 `demucs-infer`의 `htdemucs`로 보컬을 분리한다.
   입력은 16 kHz mono 텐서이고 `shifts=0`, `split=True`다. 보컬 스템을 먼저 44.1 kHz PCM16,
-  다시 ffmpeg로 16 kHz mono PCM16으로 만들어 수동 비교의 처리 경로를 재현한다. 분리 실패는
+  다시 ffmpeg로 16 kHz mono PCM16으로 만들어 VAD와 임베딩에 같은 입력을 준다. 분리 실패는
   원본 믹스 판정으로 바꾸지 않고 작업 오류로 올린다. Demucs 체크포인트는 라이브러리가
   SHA-256을 검증하며 설치 때 받지 않는다.
 - WeSpeaker `english`(VoxCeleb ResNet221_LM)의 개별 참조 코사인으로 판정한다. 모델
@@ -271,10 +272,6 @@ ffmpeg 부재와 파일별 디코드 실패는 정상 판정으로 바꾸지 않
 
 `app.models.ModelHub.embed_anime_va`는 리비전·SHA-256을 고정한 가중치를 한 번 읽는다. `app.enroll.load_enrollment(confirmation=True)`는 등록 녹음별 192차원 벡터를 별도 캐시에 보관한다. 원본 WAV에서 후보 시각만 읽으며 모델·음원 오류는 작업 오류로 남긴다.
 
-기준 비교에 사용한 발화 창이 있는 기존 56쌍은 보관 라벨(양성 15, 음성 41)과 일치했다. 그중 단체 영상 한 건은 정확한 화자 구간이 미확정이다. 11월 6일 X 대조 8건에서는 4U 양성 한 건을 유지하고 부재 7건을 제외했다. 1차 기준을 0.51로 올리면 ANIMAX·4U 양성도 탈락했다. 11월 25일 부재가 확인된 Discord 게시물 16개의 서로 다른 음원은 13개다. 16:56 알림 두 건의 운영 1차 점수는 0.497348과 0.492273이었다. GiGO NIKKE 광고(2125152681685815396)는 사용자가 부재를 확인했다. 이전 확인 점수 0.111926도 이미 기준 미만이었다. 이 자료는 기준을 고를 때 참조해 새 영상의 정확도를 추정하는 독립 표본으로 쓰지 않는다.
-
-현재 기준에서 과거 Discord 음성 검출 44건 중 2건만 양성으로 남는다. 둘은 같은 예고편의 0~3초이며 실제 화자는 미확정이다. `work/experiments/discord-20261125/`에는 동일 오디오의 SHA-256, 과거와 현재 점수, 구간별 점수, 공식 샘플의 정답과 실제 추론 결과를 보관한다. 판정 기준을 정한 뒤 추가한 게임 Chigau!!!+의 공식 음성 12개에서는 대상 화자의 양성 샘플 3개 중 1개를 검출했다. 미검출 2개는 유효한 3초 창이 없는 경우와 기존 1차 기준에도 미달한 경우다. 다른 성우 9개에서는 양성이 없고 그중 1개에는 유효 창이 없었다. Heaven Burns Red 30G의 공식 견본 6개는 모두 유효 창이 없었다. 유효 발화 부족을 음성 일치 검사 성공으로 계산하지 않는다.
-
 ### `app/shared_secret.py`
 
 `shared_secret._stored_secret`/`_secret_path`는 Windows 사용자 환경 또는 POSIX 공유
@@ -290,134 +287,8 @@ POSIX 게시에는 0600 임시 파일과 hard link를 써 동시 설치 때 기�
 모델 가중치 없이 개별 참조 최대값·상위 3창 비반올림 판정,
 3초 창의 50% 경계·미완성 꼬리, 내용 기반 캐시 지문, data 밖 경로·브로커 이름 거절,
 모의 모델을 통한 파이프라인 결과·분리 실패의 작업 오류·임시 디렉터리 정리, 브로커 첫 연결·시간 초과·빈 작업 응답 때의 신호 대기, 재접속 후 재시도, 소켓 종료와 복구·종료
-감사 기록을 검사한다. 개별 정책이 등록된 화자의 1차 하한과 사용자 상향 설정, 확인 모델의 원본 구간 선택, 서로 다른 창에 흩어진 최고·평균 점수의 거절도 검사한다. 공개 미디어와 실제 모델의 수동 재현
-실험은 Git 제외 `work/experiments/`에 JSON·로그로 따로 둔다. 테스트 입력 원본은
+감사 기록을 검사한다. 개별 정책이 등록된 화자의 1차 하한과 사용자 상향 설정, 확인 모델의 원본 구간 선택, 서로 다른 창에 흩어진 최고·평균 점수의 거절도 검사한다. 수동 테스트 원본은
 Git 제외 `sample/<target_actor>/` 또는 `sample/<target_actor> 아님/`에 두며 `data/`의 등록 자료로 세지 않는다.
-
-### `work/experiments/` 수동 비교 도구
-
-`voice-redesign-20261008/report.md`가 수동 실험의 단일 통합 보고서다. 2026-10-23 비교 입력·점수는
-`full-rerun-20261023/`에 둔다. `benchmark_current.py`, `benchmark_legacy.py`,
-`benchmark_acoustic.py`는 고정 입력 SHA-256과 VAD 창을 확인한 뒤 각각 현행 성우 모델,
-비교 화자 모델, MFCC·파형 NCC의 구간별 원점수를 저장한다. `analyze.py`는 기존
-성우 제외 보정 임계값과 새 영상의 점수를 구분해 8개 길이 × 평균/개별 참조 × 3개 창 집계를
-다시 만든다. `compare_fusions.py`는 영상별 두 모델 AND/OR를, `compare_same_window_fusions.py`는
-같은 발화 창에서 두 모델이 모두 통과하는지 확인한다. 후자는 개별 참조 방식에서 동일한
-참조 WAV 인덱스까지 요구하며 오류로 점수가 없는 조건을 부재 판정으로 바꾸지 않는다.
-`prepare_holdout.py`는 별도 평가 화자의 공식 샘플과 질의 PCM의 SHA-256을 확인해 Windows
-경로만 바꾼 고정 입력 사본을 만든다. `evaluate_holdout_current.py`는 다른 다섯 성우의
-원본 자료로 정한 임계값을 이 별도 성우에 적용하고, 당시 VA의 0.38 판정도 따로 집계한다.
-
-`cutie-street-2115294062463037463/evaluate_threshold.py`는 `sample/manifest.csv`의
-대상 화자의 평가 오디오를 SHA-256으로 검증한 뒤 실제 `match_files_for_names`를 주어진 임계값으로
-재실행한다. 새 CUTIE_STREET_ 부재 음성은 운영과 동일한 AAC 트랙 복사본으로 보존한다.
-`baseline.json`은 기존 0.38 오검출 재현, `threshold-0.38.json`과 `threshold-0.39.json`은
-보존된 전체 대상 입력의 판정·창 점수·모델 ID·실행 시간을 보존한다. 새 부재 라벨을 보고
-임계값을 골랐으므로 독립 검증 결과로 다루지 않는다.
-
-`new-negatives-20261106/`은 사용자 라벨이 있는 X 게시물 8개(고유 음원 7개)를
-대상 화자의 부재 대조군 폴더에서 읽고 입력 해시와 실제 브로커가 선택한 MP4 주소를
-따로 기록한다. `run_current.py`는 보존된 HLS 음성을 운영 `match_files_for_names`로
-재실행한다. `run_anime_gate.py`, `run_ecapa_gate.py`, `run_raw_wespeaker_gate.py`,
-`run_b6_gate.py`는 운영 WeSpeaker 상위 3창과 **같은 시각**의 원본 음성을 후보
-모델로 채점한다. 두 포스트가 공유한 오디오를 독립 표본으로 세지 않는다.
-`evaluate_fusion.py`는 이전 고정 대조군으로만 결합 가중치·경계를 정하고 새 부재
-음성은 평가에만 사용한다. `summarize.py`는 감사 로그의 실제 MP4 판정과 HLS 수동
-실행·후보 점수를 `summary.json`에 묶어, 양성 최저와 부재 최고가 겹치는지 기록한다.
-양성 4u 입력의 MP4·HLS AAC는 바이트가 같고, 기존 전체 경로 검출 결과를 재사용한다.
-새 부재 점수와 양성 점수의 경계가 겹치거나 너무 좁아 현재 판정 임계값은 바꾸지 않았다.
-
-같은 CUTIE_STREET_ 폴더의 `prepare_grid.py`는 보존 AAC를 한 번만 16 kHz mono PCM으로
-만들고 SHA-256을 고정한다. `windows`는 시작점에 정렬된 비중첩 창 가운데 Silero 발화
-비율이 50% 이상인 완전한 창만 남기며 0.1·0.2·0.3·0.4·0.5·1·2·3초 입력을 만든다.
-`analyze_grid.py`는 이전 모델별 성우 제외 보정 요약에 새 부재 음성 점수를 결합한다.
-큰 B6 계산은 구간별 파일로 따로 저장할 수 있어서 동일 입력·가중치 SHA-256을 확인한
-뒤 메모리에서만 병합한다. 이미 기존 양성·음성 점수가 겹치는 조합은 새 음성을 더해도
-단일 점수 임계값으로 완전히 나뉠 수 없다는 점과 사후 분리폭을 함께 기록한다.
-`benchmark_current.py`·`benchmark_legacy.py`·`benchmark_acoustic.py`의 `--durations`는
-고정 사례 파일에 이미 있는 구간 길이 일부만 다시 채점할 때 쓴다.
-`threshold_curves.py`는 저장된 영상·성우 쌍 점수에 scikit-learn ROC·DET를 적용하고
-원래 점수를 보지 않은 대상 성우의 보존 점수도 별도로 판정한다. 이 임계값은 같은
-자료에서 찾은 진단치이지 운영 설정이 아니다. `prepare_negative_crop.py`는 같은 부재
-음성의 원본 PCM 300–330초를 실제로 잘라 긴 영상의 상위 10% 집계가 길이에 따라
-판정을 뒤집는지 재채점할 입력을 만든다.
-
-`prepare_separator_input.py`는 보존 AAC에서 분리기 공통 44.1 kHz stereo PCM을 임시
-공간에 만들고 원본·변환본 해시를 남긴다. `run_separator.py`의 `deepfilter`는
-DeepFilterNet 독립 바이너리에 48 kHz mono와 delay 보정을 쓰고, `audio_separator`는
-이미 받은 UVR·Kim·RoFormer 가중치를 audio-separator에 전달한다. 모델 실패는 결과
-JSON의 오류로 남겨 무음 또는 음성 부재로 치환하지 않는다. `prepare_stem_grid.py`는
-성공한 전체 스템을 16 kHz mono로 읽고 VAD와 8개 길이의 판정 창을 새로 만든다.
-`compare_separator_new.py`는 과거 ANIMAX·qpk·seigura에서 통과한 모델·참조·집계
-조합의 임계값을 유지한 채 새 부재 스템의 점수를 비교한다. 30초씩 분리한 출력의
-이름은 `--prior-method`로 원래 모델의 과거 비교행에 연결한다.
-
-`prepare_deepfilter_controls.py`는 기존 공식 연기·영상과 새 부재 음성 모두를 같은
-16 kHz mono → 48 kHz DeepFilterNet → 16 kHz mono 경로로 처리하며, 원본·출력 해시가
-맞는 완료 항목만 재사용한다. `evaluate_full_controls.py`는 새 음성으로 임계값을 다시
-맞추지 않고 이전 성우 제외 보정값을 전체 대조군에 적용한다. `evaluate_cascade.py`는
-원본 Anime VA의 높은 점수 경로와 DeepFilterNet 뒤 ECAPA의 보조 경로를 영상 단위
-최고점 결합 및 **같은 3초 창** 결합으로 따로 계산한다. 보조 경로의 0.25/0.50은
-현재 대조군을 보고 찾은 값으로 표시하며 다른 대상 성우의 보존 자료도 함께 평가한다.
-`prepare_separator_controls.py`는 audio-separator 비교 입력을 고정 mono PCM 또는
-보존 원본 스테레오 중 고른 경로로 통일해 처리한다. 모델이 mono→stereo에서 발화를
-없애는 경우를 배제 성공으로 오해하지 않기 위한 분기다. 새 음성의 원본 스테레오
-분리 산물은 해시가 맞을 때 재사용한다. `run_chunked_roformer.py`는 긴 스테레오 입력을
-30초씩 분리하고 각 조각의 해시·시간을 저장해 중단 뒤 재시작한다. 합친 스템은
-원본 길이에 맞게 조각별로 잘라 붙이므로 조각 경계의 문맥은 연속 전체 분리와 다르다.
-UVR-MDX-NET의 403초 연속 처리가 메모리 할당 오류를 내므로, 전체 대조군 도구는 새 음성에
-한해 이 조각별 출력의 해시를 확인해 재사용하고 기존 짧은 대조군은 연속 처리한다.
-결과 JSON은 두 입력의 분리 문맥이 다르다는 점을 기록한다.
-`threshold_feasibility_separator.py`는 완성된 3초 분리 음원 점수의 양성 최저와 음성
-최고를 비교해 단일 임계값 가능성과 사후 균형정확도 기준을 기록한다.
-`evaluate_actor_holdout.py`는 대상 성우의 모든 점수를 임계값 학습에서 제외하고 다른
-성우의 점수로 균형정확도 임계값을 정한 뒤 대상 성우의 양성·음성을 평가한다. 지정한
-질의 음성은 학습 전체에서 제외한다. 대상 성우의 다른 녹음은 다른 성우에 대한 음성
-예시로 들어갈 수 있으므로 완전히 새로운 녹음에 대한 검증과는 다르다.
-`evaluate_separator_cascade.py`는 당시 운영한 원본 Anime VA와 분리 음원 화자 점수의 동일
-3초 구간 보조 경계를 계산한다. 사용한 원본 게이트와 보조 임계값은 현재 사례에서
-선택한 사후 수치다. `analyze_melband_b6_new.py`는 저장된 MelBand 전체 대조군과
-새 음성의 조각별 MelBand 점수를 모델 해시로 확인한 뒤 합쳐 임계값 분리 가능성을
-계산한다. `probe_crop_separators.py`는 CDX23·Demucs·MossFormer2를 새 부재 음성의
-300~330초 발췌본이나 403초 전체에 적용해 결과와 해시·시간을 기록한다. 발췌본에서
-높은 점수는 해당 창의 오검출을 증명하지만, 낮은 점수는 전체 음성의 오검출 부재를
-증명하지 않는다.
-`prepare_clearvoice_controls.py`는 보존된 mono PCM 대조군 전부를 같은 MossFormer2
-체크포인트·기본 디코드 설정으로 복원하고 VAD를 다시 계산한다. 이미 끝난 새 음성 전체
-복원본은 원본·출력 해시를 확인한 뒤 재사용한다. 진행 결과는 질의마다 저장해 중단
-뒤 재실행할 수 있다.
-`prepare_demucs_controls.py`는 `--model`의 CDX23 음성 스템 또는 htdemucs 보컬 스템으로
-보존 mono PCM 대조군 전부를 같은 `shifts=0`, `split=true` 경로로 처리한다. 이전 세
-영상의 44.1 kHz 스테레오 분리 점수는 이번 새 음성의 16 kHz 모노 점수와 입력 조건이
-달라 직접 합치지 않는다. 새 음성의 완료 스템만 해시 검증 후 재사용하고 모델별
-처리 대조군·VAD 창은 단계마다 저장한다.
-이 도구와 변환 PCM은 운영 워커가 호출하거나 읽지 않는다.
-
-`bgm-model-comparison/`은 동일한 원본 믹스·양성 2개·발화 있는 음성 1개를 별도 음원 분리기에
-넣는 수동 도구다. `run_remaining.py`는 완료 결과를 재사용하고 모델별 실행·실패·시간을 UTC
-JSONL 한 줄에 남긴다. `--stop-after-failure`는 한 모델의 사례가 실패하거나 제한 시간을 넘으면
-그 모델의 뒤 사례를 실행하지 않는다. `run_clearvoice.py`는 모델 기본 디코드 길이와 선택적인 분할 디코드
-길이를 결과에 기록한다. `score_stem_grid.py`는 분리 결과의 VAD를 다시 구해 당시 운영한 Anime VA의
-모든 8개 길이·2개 참조 정책 점수를 저장한다. `score_stem_other_models.py`는 동일한 분리
-음원의 3초 창에서 다른 화자 모델·MFCC·파형 NCC를 비교한다. `--method`는 이미 저장된
-나머지 분리 결과를 유지하면서 지정 모델의 스템만 추가 계산할 때 쓴다. `analyze_stem_grid.py`와
-`analyze_stem_cross.py`는 새 세 영상으로 임계값을 재학습하지 않고 기존 성우 제외 보정
-임계값을 적용한다. `validate_melband_all.py`의 `source_for`는 고정 쿼리 이름과 라벨에서
-공식 원본 또는 `sample/`의 양성·음성 원본 하나를 찾아 중복·누락을 거절한다. `main`은 그
-원본을 44.1 kHz stereo PCM16으로 변환해 유망한 MelBand RoFormer 보컬 분리에 넣고, 분리
-출력에서 VAD를 다시 실행한 뒤 이전과 동일한 WeSpeaker 참조·3초 창 점수를 저장한다. 고정
-입력 PCM과 모델 SHA-256을 확인하며 완료 쿼리는 원본·분리 출력의 SHA-256이 같을 때만
-재사용한다. `save`는 진행 중 JSON을 임시 파일로 기록한 뒤 교체해 중단 후 재시작 가능하게
-한다. `score_melband_all_b6.py`의 `main`은 이미 저장된 18개 MelBand 분리 음원의
-SHA-256과 고정 입력·모델 지문을 확인하고, WeSpeaker 실험과 똑같은 3초 VAD 창을
-ReDimNet2 B6으로 임베딩한다. 분리 모델을 다시 실행하지 않으며 완료 쿼리는 지문이
-맞을 때 재사용한다. `save`는 완료 쿼리마다 JSON을 임시 파일로 쓴 뒤 원자적으로 교체한다.
-`analyze_melband_all.py`의 `read`는 저장 JSON을 읽고 `main`은 `--model`로 고른 WeSpeaker
-또는 B6의 기존 성우 제외 임계값으로 분리 전후 판정을 비교해 영상별 CSV와 설정별 집계를
-만든다. 기본값은 WeSpeaker다. 사후 분석 항목은 새 영상의 라벨까지 본 뒤 대상 성우
-점수의 양성 최저·음성 최고 사이에 임계값이 존재하는지만 별도로 기록하며 운영 임계값에
-적용하지 않는다. 미실행 쿼리를 따로 표시하고 원래 발화가 없던 음성은 기존 오검출률에
-포함하지 않는다. 저장된 분리 음원·점수는 운영 워커가 읽지 않는다.
 
 ### 실행·설치·제거 스크립트
 
@@ -448,17 +319,17 @@ essentials ZIP을 내려받는다. `_download`는 크기를 제한하고 `_sha25
 이름 설정 파일은 없다. `data/SpeakerA/sample1.wav`처럼 인물별 폴더를 만들고 여러 연기 톤의 샘플을 넣는다. `Config.refs_dir`도 이 data 경로를 가리킨다. 폴더 이름이 확장 공통 대상 이름과 정확히 같아야 한다. 점으로 시작하는 `.incoming`·임시 폴더는 인물이 아니다. 샘플별 평균 판정·기존 캐시 검증은 그대로이며 브로커 작업이 요청한 이름만 지연 계산한다. 프로젝트 최상위의 `refs/` 폴더는 사용하지 않는다. 요청마다 대상 이름의 샘플 폴더를 다시 조회하므로 샘플 추가·이동은 워커 재시작 없이 다음 작업부터 반영된다.
 
 `sample/<speaker_id>/`은 그 인물이 있다고 지정한 수동 입력,
-`sample/<speaker_id> 아님/`은 부재로 지정한 대조 입력이다. 실제 화자 신원은 폴더 이름으로
-추측하지 않는다. 둘 다 등록 샘플과 독립되어 `enroll._reference_wavs`가 보지 않는다.
-`sample/manifest.csv`와 각 폴더의 `URL_목록.csv`는 출처 URL, 라벨, 원본 파일 경로,
-SHA-256, 평가 길이를 기록한다. CUTIE_STREET_의 403.156초 AAC는 원본 MP4의 오디오를
-재인코딩 없이 복사한 발화 있는 부재 대조군이며 309~312초의 기존 오검출을 재현한다.
-사용자 라벨을 받은 부재 게시물 8개의 M4A는 Chrome에서 확인한 최고 128 kbps HLS 음성 트랙이다. 두 출처 계정은 동일한 미디어 ID를 참조하므로 파일 이름 두 개가 하나의 오디오 inode를 공유한다. HLS와 브로커가 선택한 MP4의 오디오 점수는 별도로 기록하며 동일하다고 가정하지 않는다.
-음성 트랙이 없는 두 표본의 원본
-MP4는 부재 폴더에 보존하되 발화 음성의 음성 표본으로 세지 않는다. 다른 화자가 함께
-있는 영상은 구간별 화자 정답을 모르면 `unverified_speaker_mix`로 둔다. 모델 점수만으로
-정답을 만들지 않는다. 원본 미디어만 보관하고 모델용 변환 PCM·잘라낸 음성은 실험 도구가
-필요할 때 만든다. Nijigaku_movie는 원본 MP4와 별도 HLS 오디오 M4A를 보존한다.
+`sample/<speaker_id> 아님/`은 부재로 지정한 대조 입력이다. `references/`는 등록용이 아닌
+공식 참조 원본 보존 폴더다. `official-eval/`과 `mp4-audio/`는 별도 평가 원본 및 다른
+전달 경로의 오디오를 담는다. 실제 화자 신원은 폴더 이름으로 추측하지 않는다.
+모두 등록 샘플과 독립되어 `enroll._reference_wavs`가 보지 않는다.
+`sample/manifest.csv`와 각 폴더의 `URL_목록.csv`는 출처 URL 또는 페이지, 라벨, 원본 경로,
+SHA-256을 기록하며 평가 길이는 측정된 항목에만 기록한다. 서로 다른 출처의 포스트가 같은
+오디오를 공유하거나 한 포스트의 HLS·MP4 전달 경로가 다른 경우에도 출처별 행을 유지한다.
+음성 트랙이 없는 원본 영상은 보존하지만 발화 음성의 부재 대조군으로 세지 않는다.
+여러 화자가 함께 있는 영상은 구간별 정답이 확인되지 않았으면 `unverified_speaker_mix`로 둔다.
+모델 점수만으로 정답을 만들지 않는다. 모델용 변환 PCM과 분리 스템은 보존하지 않는다.
+Nijigaku_movie는 원본 MP4와 별도 HLS 오디오 M4A를 보존한다.
 
 `server.bat`은 `.venv` 우선 Python으로 `app.worker`를 실행한다. 기본 브로커 주소는 ImageAnalyzer와 같은 EC2 주소이며 `OCR_BROKER_URL`로 바꾼다. `server_local.bat`은 127.0.0.1:3100을 지정하고 같은 런처를 부른다. `server_shutdown.bat`은 Windows에 2시간 후 종료를 예약하고 성공하면 동일 워커를 실행한다. 예약은 창을 닫아도 유지되며 `shutdown /a`로 취소한다. `worker.sh`는 환경변수 또는 코드 기본 localhost:3100을 사용한다. 모두 브로커에 나가는 요청만 보내고 로컬 수신 포트는 열지 않는다. Windows ffmpeg/ffprobe는 `.venv/Scripts` 또는 PATH에서, POSIX는 PATH에서 찾는다. Windows 배터리 조회용 pwsh는 PATH에 있어야 한다.
 
