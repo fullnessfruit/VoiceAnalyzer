@@ -114,7 +114,7 @@ in an evaluation without checking that analyzable speech existed.
 
 The worker uses the shared OCR1 HMAC-SHA256 key for outgoing broker requests and verifies signed
 broker responses. The key stays local. A signed TCP or WebSocket handshake supplies the
-certificate fingerprint for WebTransport over QUIC. If UDP is unavailable the worker keeps the
+certificate fingerprint for direct QUIC on the same UDP port number (ALPN `aa-stream-v1`). If UDP is unavailable the worker keeps the
 authenticated TCP or WebSocket connection. A new job wakes the worker immediately. Following
 a disconnect it retries every minute for ten minutes, every ten minutes through the first hour,
 then hourly. The extension collects broker results and
