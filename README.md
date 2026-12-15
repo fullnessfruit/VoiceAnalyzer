@@ -120,6 +120,8 @@ a disconnect it retries every minute for ten minutes, every ten minutes through 
 then hourly. The extension collects broker results and
 controls Discord delivery.
 
+For remote workers, allow the worker's source IP to reach the broker on both TCP and UDP at the configured port (default 3100). On EC2, check the security group and the host firewall. The broker's `/health` response counts direct worker connections under `transports.quic` and browser sessions under `transports.webtransport`.
+
 Media outside `data/` and files larger than 2 GiB or longer than three hours are rejected. An
 audio track that cannot be decoded is an error, not `present: false`.
 
