@@ -78,13 +78,13 @@ class Channel:
         elif self.mode == "tcp":
             self.reader, self.send = await enter(tcp(url))
         else:
-            from app.webtransport import webtransport
-            self.reader, self.send = await enter(webtransport(url, self.owner.pin))
+            from app.quic import quic
+            self.reader, self.send = await enter(quic(url, self.owner.pin))
         self.reader_task = asyncio.create_task(self.receive())
         info = await self.call("POST", "/socket/open", {"role": "worker", "kinds": ["voice"]})
         if info.get("service") != "ocr-broker" or info.get("transport") != self.mode:
             raise ConnectionError("Invalid broker identity")
-        return info.get("certificateHash")
+        return info.get("quicCertificateHash")
 
     async def close(self):
         self.closed.set()
@@ -202,7 +202,7 @@ class Broker:
     async def dial(self, mode):
         channel = Channel(self, mode)
         try:
-            digest = await asyncio.wait_for(channel.open(), 6 if mode == "webtransport" else 10)
+            digest = await asyncio.wait_for(channel.open(), 6 if mode == "quic" else 10)
             return channel, digest
         except BaseException:
             await channel.close()
@@ -211,22 +211,22 @@ class Broker:
     async def negotiate(self):
         if self.pin:
             try:
-                return (await self.dial("webtransport"))[0]
+                return (await self.dial("quic"))[0]
             except Exception as exc:
-                logger.info("WebTransport reconnect unavailable: %s", exc)
+                logger.info("QUIC reconnect unavailable: %s", exc)
         try:
             transport, digest = await self.dial("tcp")
         except Exception:
             transport, digest = await self.dial("websocket")
-        if digest and digest != self.pin:
+        if isinstance(digest, str) and len(digest) == 64 and digest != self.pin:
             self.pin = digest
             try:
-                preferred, _ = await self.dial("webtransport")
+                preferred, _ = await self.dial("quic")
             except asyncio.CancelledError:
                 await transport.close()
                 raise
             except Exception as exc:
-                logger.info("WebTransport unavailable, using %s: %s", transport.mode, exc)
+                logger.info("QUIC unavailable, using %s: %s", transport.mode, exc)
             else:
                 await transport.close()
                 return preferred
